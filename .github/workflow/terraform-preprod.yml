@@ -1,0 +1,99 @@
+
+name: Terraform PreProd CI Pipeline
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'environments/preprod/**'
+      - 'modules/**'
+      - '.github/workflows/terraform-preprod.yml'
+
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: terraform-preprod
+  cancel-in-progress: false
+
+env:
+  ARM_USE_OIDC: true
+  ARM_USE_AZUREAD: true
+  ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+
+jobs:
+  terraform:
+    name: Terraform PreProd Plan
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+
+      # Step 1: Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # Step 2: Azure Authentication
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: "8b3e269a-eb40-474f-83fa-19a402637b41"
+          tenant-id: "5b7c8b3b-1d7e-43cc-89e0-a64be7ba6943"
+          subscription-id: "a3a2627e-fe07-4b90-85fb-a59dc55c5c9a"
+
+      # Step 3: Install Terraform
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+
+      # Step 4: Terraform Format Check
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+
+      # Step 5: Terraform Init
+      - name: Terraform Init
+        working-directory: environments/preprod
+        run: terraform init -input=false
+
+      # Step 6: Terraform Validate
+      - name: Terraform Validate
+        working-directory: environments/preprod
+        run: terraform validate
+
+      # Step 7: Terraform Plan
+      - name: Terraform Plan
+        working-directory: environments/preprod
+        run: |
+          terraform plan \
+            -input=false \
+            -no-color \
+            -var-file=terraform.tfvars \
+            -out=tfplan
+
+      # Step 8: Upload Terraform Plan
+      - name: Upload Terraform Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-preprod-plan
+          path: environments/preprod/tfplan
+          retention-days: 5
+
+      # Step 9: Pipeline Summary
+      - name: Pipeline Summary
+        if: success()
+        run: |
+          echo "## Terraform PreProd Pipeline" >> $GITHUB_STEP_SUMMARY
+          echo "Terraform Init: SUCCESS" >> $GITHUB_STEP_SUMMARY
+          echo "Terraform Validate: SUCCESS" >> $GITHUB_STEP_SUMMARY
+          echo "Terraform Plan: SUCCESS" >> $GITHUB_STEP_SUMMARY
+          echo "Terraform Apply: NOT EXECUTED" >> $GITHUB_STEP_SUMMARY
